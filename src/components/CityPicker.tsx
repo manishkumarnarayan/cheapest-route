@@ -1,49 +1,88 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { cities } from '../data/network'
-import type { City } from '../lib/types'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { searchPlaces } from '../lib/live/nominatim'
+import { cityPlaces } from '../lib/places'
+import type { Place } from '../lib/types'
 
-const byName = (a: City, b: City) => a.name.localeCompare(b.name)
+const byName = (a: Place, b: Place) => a.name.localeCompare(b.name)
 
-const states = [...new Set(cities.map((c) => c.state))]
+const states = [...new Set(cityPlaces.map((c) => c.detail))]
   .sort((a, b) => a.localeCompare(b))
-  .map((state) => ({ state, members: cities.filter((c) => c.state === state).sort(byName) }))
+  .map((state) => ({ state, members: cityPlaces.filter((c) => c.detail === state).sort(byName) }))
 
 /** Names that start with the query come first, then other name hits, then state hits. */
-function search(query: string) {
-  const rank = (c: City) => {
+function matchCities(query: string) {
+  const rank = (c: Place) => {
     const name = c.name.toLowerCase()
     if (name.startsWith(query)) return 0
     if (name.includes(query)) return 1
-    return c.state.toLowerCase().includes(query) ? 2 : -1
+    return c.detail.toLowerCase().includes(query) ? 2 : -1
   }
-  return cities.filter((c) => rank(c) >= 0).sort((a, b) => rank(a) - rank(b) || byName(a, b))
+  return cityPlaces
+    .filter((c) => rank(c) >= 0)
+    .sort((a, b) => rank(a) - rank(b) || byName(a, b))
 }
+
+type Search =
+  | { query: string; status: 'loading' | 'error' }
+  | { query: string; status: 'done'; places: Place[] }
 
 interface Props {
   title: string
   selected: string
-  onChoose: (city: string) => void
+  /** Nominatim server, or null to offer the listed cities only */
+  search: string | null
+  onChoose: (place: Place) => void
   onClose: () => void
 }
 
-export default function CityPicker({ title, selected, onChoose, onClose }: Props) {
+export default function CityPicker({ title, selected, search, onChoose, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const request = useRef<AbortController>(null)
   const [query, setQuery] = useState('')
+  const [online, setOnline] = useState<Search>()
   const needle = query.trim().toLowerCase()
-  const matches = useMemo(() => (needle ? search(needle) : null), [needle])
+  const matches = useMemo(() => (needle ? matchCities(needle) : null), [needle])
+  // Results belong to the words that were searched, not to what is typed now.
+  const results = online?.query === needle ? online : undefined
 
   useEffect(() => {
     // A modal dialog traps focus and closes on Escape without extra code.
     if (!dialog.current?.open) dialog.current?.showModal()
     input.current?.focus()
+    return () => request.current?.abort()
   }, [])
 
   // Closing the dialog itself hands focus back to the field that opened it.
   const close = () => dialog.current?.close()
-  const choose = (city: string) => {
+  const choose = (place: Place) => {
     close()
-    onChoose(city)
+    onChoose(place)
+  }
+
+  // Runs only when the form is sent. Nominatim forbids searching while typing.
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!needle) return
+    const exact = matches?.find((c) => c.name.toLowerCase() === needle)
+    if (exact) return choose(exact)
+    if (!search) {
+      if (matches?.[0]) choose(matches[0])
+      return
+    }
+    if (results && results.status !== 'error') return
+
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    setOnline({ query: needle, status: 'loading' })
+    searchPlaces(search, needle, controller.signal)
+      .then((places) => setOnline({ query: needle, status: 'done', places }))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        console.warn('Place search failed.', error)
+        setOnline({ query: needle, status: 'error' })
+      })
   }
 
   const moveFocus = (event: KeyboardEvent) => {
@@ -55,15 +94,15 @@ export default function CityPicker({ title, selected, onChoose, onClose }: Props
     items[Math.max(0, Math.min(items.length - 1, next))]?.focus()
   }
 
-  const choice = (city: City, detail?: string) => (
-    <li key={city.id}>
+  const choice = (place: Place, detail?: string) => (
+    <li key={place.id}>
       <button
         type="button"
         className="choice"
-        aria-current={city.id === selected || undefined}
-        onClick={() => choose(city.id)}
+        aria-current={place.id === selected || undefined}
+        onClick={() => choose(place)}
       >
-        {city.name}
+        {place.name}
         {detail && <small>{detail}</small>}
       </button>
     </li>
@@ -86,28 +125,73 @@ export default function CityPicker({ title, selected, onChoose, onClose }: Props
             Close
           </button>
         </div>
-        <input
-          ref={input}
-          type="search"
-          placeholder="Search a city or state"
-          aria-label="Search a city or state"
-          autoComplete="off"
-          enterKeyHint="done"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && matches?.[0]) {
-              e.preventDefault()
-              choose(matches[0].id)
-            }
-          }}
-        />
+        <form className="picker-form" role="search" onSubmit={submit}>
+          <input
+            ref={input}
+            type="search"
+            placeholder={search ? 'City, town or landmark' : 'Search a city or state'}
+            aria-label={search ? 'City, town or landmark' : 'Search a city or state'}
+            autoComplete="off"
+            enterKeyHint="search"
+            maxLength={120}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {search && (
+            <button type="submit" disabled={!needle || results?.status === 'loading'}>
+              Search
+            </button>
+          )}
+        </form>
+        {search && (
+          <p className="picker-note">
+            Press Search to look beyond the listed cities. Do not enter personal addresses.
+          </p>
+        )}
         <div className="picker-list">
+          {results && (
+            <section aria-live="polite">
+              <h3>From OpenStreetMap</h3>
+              {results.status === 'loading' && <p className="picker-empty">Searching…</p>}
+              {results.status === 'error' && (
+                <p className="picker-empty">
+                  Search is unavailable right now. Try again, or pick a listed city.
+                </p>
+              )}
+              {results.status === 'done' &&
+                (results.places.length ? (
+                  <>
+                    <ul>{results.places.map((p) => choice(p, p.detail))}</ul>
+                    <p className="picker-credit">
+                      Search results ©{' '}
+                      <a
+                        href="https://www.openstreetmap.org/copyright"
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        OpenStreetMap contributors
+                      </a>
+                    </p>
+                  </>
+                ) : (
+                  <p className="picker-empty">Nothing found. Try adding the district or state.</p>
+                ))}
+            </section>
+          )}
           {matches ? (
             matches.length ? (
-              <ul>{matches.map((c) => choice(c, c.state))}</ul>
+              <section>
+                <h3>Listed cities</h3>
+                <ul>{matches.map((c) => choice(c, c.detail))}</ul>
+              </section>
             ) : (
-              <p className="picker-empty">No match. Try another city or a state name.</p>
+              !results && (
+                <p className="picker-empty">
+                  {search
+                    ? 'Not a listed city. Press Search to find it on OpenStreetMap.'
+                    : 'No match. Try another city or a state name.'}
+                </p>
+              )
             )
           ) : (
             states.map(({ state, members }) => (

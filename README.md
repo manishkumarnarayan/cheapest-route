@@ -4,11 +4,83 @@ Finds the cheapest road trip when you hold a limited number of **free toll passe
 Each pass cancels the toll on one road. The app picks the roads and decides where
 to spend the passes at the same time.
 
-> All road links, road types, distances, speeds and toll prices are **sample data**
-> made for a hackathon. City positions are approximate and the road curves are
-> schematic. Do not use the app to plan a real journey.
+> **All toll prices are made up** for a hackathon. Do not use the app to plan a
+> real journey.
 
-## Coverage
+## Two sources of roads
+
+| | Live roads (default) | Sample map |
+| --- | --- | --- |
+| Places | the listed cities, plus any place in India found by search | the listed cities |
+| Roads, distances, times | OpenStreetMap, routed by [OSRM](https://project-osrm.org) | invented for the demo; curves are schematic |
+| Where tolls are | roads OSRM marks as `toll` | chosen by hand |
+| Toll prices | invented, ₹80 to ₹160 about every 55 km | invented, per road |
+| Needs the network | yes | only for the basemap |
+
+If the routing server cannot be reached, the app switches to the sample map and
+offers to try again.
+
+## How live routing works
+
+OSRM answers "what is the fastest route?", not "what is cheapest with two free
+passes?". So it only **proposes roads**, and our Dijkstra chooses among them.
+
+1. Up to four requests per trip: the direct route with alternatives, a route that
+   avoids tolls, and a route through a large town on each side of the straight line.
+2. Where the replies use the same stretch of road, they share edges. This gives one
+   small directed graph, so the solver can start on one route and finish on another.
+3. A toll charge is placed where a tolled road crosses a half-degree grid line. Each
+   charge starts a new edge, so one pass cancels one charge.
+4. The same free-pass Dijkstra runs on that graph.
+
+Limitations, worth saying out loud in a demo:
+
+- The answer is the cheapest among the **candidate roads**, not among all roads in
+  India. A cheaper way may exist.
+- Where routes are joined, turn restrictions are not re-checked.
+- Tolls appear only where OpenStreetMap tags them. Coverage may be incomplete.
+- Fuel cost is distance times your rate. Traffic is ignored.
+
+## The public servers and their rules
+
+Addresses live in [`public/services.json`](public/services.json). Change one to use
+another server, or set it to `null` to switch that feature off. A static host such as
+Vercel needs a redeploy for the edit to take effect, but no code change.
+
+```json
+{
+  "nominatim": "https://nominatim.openstreetmap.org",
+  "osrm": "https://router.project-osrm.org"
+}
+```
+
+**Nominatim** (place search) is governed by the
+[Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/).
+Read it before deploying. Whoever runs the site is responsible for following it, and
+access can be withdrawn. In particular:
+
+| Rule | What the app does |
+| --- | --- |
+| No search-as-you-type | searches only when the form is submitted |
+| At most 1 request per second, **counting all users of the app** | spaces requests 1.1 s apart *within one browser tab only* |
+| Cache results | keeps the last 60 searches in the browser |
+| Identify the app | the browser sends the site address as the Referer |
+| Credit OpenStreetMap | shown under the results and on the map |
+| No personal or confidential data | the search box asks people not to enter personal addresses |
+| No bulk or systematic queries | one query for each submitted search |
+| Be able to switch services | `services.json` |
+
+**OSRM** (routing) uses the project's demo server, which also asks for at most one
+request per second, no heavy use, attribution and a "Fix the map" link
+([details](https://map.project-osrm.org/about.html)). It comes with no uptime
+promise.
+
+The per-tab limit is fine for a hackathon demo with a few visitors. It cannot enforce
+a limit across visitors. For real traffic, put a small proxy with a shared cache and
+rate limiter in front, or use your own or a commercial server. The trade-off is a
+backend to run, which this static site otherwise avoids.
+
+## Sample map coverage
 
 153 cities and 258 roads (119 of them tolled) across all 28 states and the six
 union territories reachable by road. Andaman and Nicobar Islands and Lakshadweep
@@ -24,7 +96,7 @@ Needs Node.js 22.12+ (22 LTS) or 24.
 ```bash
 npm install
 npm run dev       # http://localhost:5173
-npm test          # solver tests
+npm test          # solver, data and live-routing tests (no network needed)
 npm run build     # type-check and production build into dist/
 npm run preview   # serve the production build
 ```
@@ -35,6 +107,7 @@ React and TypeScript, Vite, [Motion](https://motion.dev), MapLibre GL JS, and th
 [OpenFreeMap](https://openfreemap.org) dark style
 (`https://tiles.openfreemap.org/styles/dark`, no API key). If the style cannot be
 fetched, the app falls back to a plain dark background and still draws the roads.
+Place search is [Nominatim](https://nominatim.org) and live routing is OSRM.
 
 ## How the algorithm works
 
@@ -71,7 +144,9 @@ optimum for 3,260 of the 11,628 city pairs (28%).
 `src/lib/dijkstra.test.ts` compares the solver with a brute-force search (every
 simple path, waiving its `k` largest tolls) on 2000 random networks for 0 to 5
 passes, and checks that route totals add up for a spread of city pairs on the sample map. `src/data/network.test.ts` checks
-coverage, connectivity and pricing of the data.
+coverage, connectivity and pricing of the data. `src/lib/live/live.test.ts` covers
+the graph built from OSRM replies, request spacing, caching and failures, using fake
+replies.
 
 ## Project layout
 
@@ -80,6 +155,8 @@ src/
   data/network.ts      sample cities, roads and tolls (edit this)
   lib/dijkstra.ts      the solver (no React, easy to test)
   lib/heap.ts          binary min-heap
+  lib/live/            Nominatim, OSRM, rate limiting, graph building
+  lib/stretches.ts     rows of the "Your route" list
   components/          map, pass selector, trip fields, itinerary
   App.tsx              state and layout
   styles.css           theme and responsive rules
@@ -87,10 +164,11 @@ src/
 
 ## Design trade-offs
 
-- **Search in the browser.** 153 cities need no server. A national road network
-  would need a backend and speed-up techniques such as contraction hierarchies.
-- **A pass covers one road segment,** whatever its price. Real passes may be tied
-  to a plaza, an operator or a time period.
+- **Search in the browser.** Both graphs are small, so no server is needed. Solving
+  over every road in India would need a backend and speed-up techniques such as
+  contraction hierarchies.
+- **A pass covers one toll charge** (live) or one road (sample), whatever its price.
+  Real passes may be tied to a plaza, an operator or a time period.
 - **Price is the only goal.** Driving time is shown but not optimised.
 - **HTML map labels** keep the typography consistent and work without map fonts.
   MapLibre symbol layers would scale better to thousands of places.
@@ -103,4 +181,5 @@ On Vercel, import the repository and keep the detected Vite settings
 ## Credits
 
 Map data © OpenStreetMap contributors, tiles by OpenFreeMap, schema by OpenMapTiles.
+Search by Nominatim, routing by OSRM.
 Typeface: Overpass.

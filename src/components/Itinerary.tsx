@@ -1,46 +1,51 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { cities } from '../data/network'
-import { SPEED } from '../lib/dijkstra'
-import { distance, duration, roadLabel, rupees } from '../lib/format'
+import { distance, duration, rupees } from '../lib/format'
+import type { Row } from '../lib/stretches'
 import type { Route } from '../lib/types'
 
-const name = new Map(cities.map((c) => [c.id, c.name]))
+function Toll({ row }: { row: Row }) {
+  if (row.passes > 0) {
+    return (
+      <>
+        <b>{row.passes === 1 ? 'Pass used' : `${row.passes} passes used`}</b>
+        <s>{rupees(row.saved)}</s>
+        {row.paid > 0 && <b className="paid">{rupees(row.paid)}</b>}
+      </>
+    )
+  }
+  if (row.paid === 0) return <span>No toll</span>
+  return (
+    <>
+      <b className="paid">{rupees(row.paid)}</b>
+      {row.charges > 1 && <span>{row.charges} charges</span>}
+    </>
+  )
+}
 
-export default function Itinerary({ route }: { route: Route }) {
+export default function Itinerary({ route, rows }: { route: Route; rows: Row[] }) {
   return (
     <section className="block" aria-labelledby="itinerary-title">
       <h2 id="itinerary-title">Your route</h2>
       <ol className="legs">
         <AnimatePresence initial={false} mode="popLayout">
-          {route.legs.map((leg) => (
+          {rows.map((row) => (
             <motion.li
-              key={`${leg.from}-${leg.to}`}
+              key={row.id}
               layout="position"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className={leg.passUsed ? 'leg is-pass' : 'leg'}
+              className={row.passes > 0 ? 'leg is-pass' : 'leg'}
             >
               <div>
-                <strong>
-                  {name.get(leg.from)} to {name.get(leg.to)}
-                </strong>
+                <strong>{row.title}</strong>
                 <span>
-                  {roadLabel[leg.road.kind]}, {distance(leg.road.km)},{' '}
-                  {duration(leg.road.km / SPEED[leg.road.kind])}
+                  {row.detail && `${row.detail}, `}
+                  {distance(row.km)}, {duration(row.hours)}
                 </span>
               </div>
               <div className="leg-toll">
-                {leg.passUsed ? (
-                  <>
-                    <b>Pass used</b>
-                    <s>{rupees(leg.road.toll)}</s>
-                  </>
-                ) : leg.road.toll ? (
-                  <b className="paid">{rupees(leg.road.toll)}</b>
-                ) : (
-                  <span>No toll</span>
-                )}
+                <Toll row={row} />
               </div>
             </motion.li>
           ))}

@@ -1,0 +1,4 @@
+{
+  "nominatim": "https://nominatim.openstreetmap.org",
+  "osrm": "https://router.project-osrm.org"
+}

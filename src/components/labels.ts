@@ -2,6 +2,9 @@ import type { Map as MapLibreMap, Marker, PositionAnchor } from 'maplibre-gl'
 import type { LngLat } from '../lib/geo'
 
 export interface CityPin {
+  marker: Marker
+  /** An unnamed point on live roads, shown only during a search replay */
+  junction: boolean
   element: HTMLElement
   name: HTMLElement
   coord: LngLat
@@ -14,6 +17,10 @@ export interface TollTag {
   marker: Marker
   path: LngLat[]
   passUsed: boolean
+  /** Places along the path to try, from 0 (start) to 1 (end), best first */
+  spots: number[]
+  /** Try beside the line first, so a short stretch stays visible */
+  aside: boolean
 }
 
 type Box = [left: number, top: number, right: number, bottom: number]
@@ -134,7 +141,7 @@ export function placeLabels(
 
   const ends = pins.filter((p) => role(p) === 'start' || role(p) === 'end')
   const via = pins.filter((p) => role(p) === 'via')
-  const idle = pins.filter((p) => role(p) === 'idle')
+  const idle = pins.filter((p) => role(p) === 'idle' && !p.junction)
 
   ends.forEach(addDot)
   via.forEach(addDot)
@@ -146,15 +153,24 @@ export function placeLabels(
     const element = tag.marker.getElement()
     const w = element.offsetWidth
     const h = element.offsetHeight
-    const spots = [0, -17, 17].flatMap((dy) =>
-      [0.5, 0.36, 0.64, 0.25, 0.75].map((t) => ({ t, dy })),
-    )
-    const placed = spots.some(({ t, dy }) => {
+    // A tag shrunk to a dot marks an exact point, so it must not drift off it.
+    const dot = w < 16
+    const side = w / 2 + 12
+    const shifts: [number, number][] = dot
+      ? [[0, 0]]
+      : [
+          ...(tag.aside ? ([[side, 0], [-side, 0]] as [number, number][]) : []),
+          [0, 0],
+          [0, -17],
+          [0, 17],
+        ]
+    const spots = shifts.flatMap((shift) => tag.spots.map((t) => ({ t, shift })))
+    const placed = spots.some(({ t, shift: [dx, dy] }) => {
       const coord = tag.path[Math.round(t * (tag.path.length - 1))]
       const { x, y } = map.project(coord)
-      const box = around(x, y + dy, w / 2 + 2, h / 2 + 1)
+      const box = around(x + dx, y + dy, w / 2 + (dot ? 0 : 2), h / 2 + (dot ? 0 : 1))
       if (!clear(box, taken)) return false
-      tag.marker.setLngLat(coord).setOffset([0, dy])
+      tag.marker.setLngLat(coord).setOffset([dx, dy])
       taken.push(box)
       return true
     })

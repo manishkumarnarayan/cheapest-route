@@ -265,6 +265,26 @@ button {
   box-shadow: 0 0 0 6px rgb(255 212 92 / 0.25);
 }
 
+.pin:not(button) {
+  pointer-events: none;
+}
+/* Points where live roads meet only show while the search is replayed. */
+.pin[data-junction] {
+  width: 12px;
+  height: 12px;
+}
+.pin[data-junction] .pin-dot {
+  width: 5px;
+  height: 5px;
+  border-width: 1px;
+}
+.pin[data-junction]:not([data-search]) {
+  visibility: hidden;
+}
+.pin[data-junction][data-search] {
+  z-index: 1;
+}
+
 .tag {
   z-index: 1;
   display: flex;
@@ -290,6 +310,17 @@ button {
 .tag.is-crowded {
   visibility: hidden;
 }
+/* A long live trip has dozens of charges, so zoomed out they are only dots. */
+.is-far .tag-live:not(.tag-pass) {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--toll);
+  font-size: 0;
+}
 
 .maplibregl-popup {
   z-index: 3;
@@ -297,7 +328,7 @@ button {
 .maplibregl-popup-content {
   padding: 10px;
   border-radius: 14px;
-  background: rgb(14 24 28 / 0.94);
+  background: rgb(14 24 28 / 0.98);
   border: 1px solid var(--line);
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
 }
@@ -578,9 +609,41 @@ button {
   background: rgb(255 255 255 / 0.04);
   font-size: 0.84rem;
 }
-.picker input {
+.picker-form {
+  display: flex;
   flex: none;
-  width: 100%;
+  gap: 8px;
+}
+.picker-form button {
+  flex: none;
+  padding: 0 15px;
+  border: 1px solid rgb(53 220 196 / 0.5);
+  border-radius: 13px;
+  background: rgb(53 220 196 / 0.12);
+  font-weight: 700;
+}
+.picker-form button:disabled {
+  border-color: var(--line);
+  background: rgb(255 255 255 / 0.03);
+  color: var(--muted);
+  cursor: default;
+}
+.picker-note {
+  padding-inline: 6px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.picker-credit {
+  padding: 6px 10px 0;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.picker-credit a {
+  color: inherit;
+}
+.picker input {
+  flex: 1;
+  min-width: 0;
   height: 46px;
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -626,6 +689,7 @@ button {
   font-weight: 650;
 }
 .choice small {
+  max-width: 62%;
   font-size: 0.76rem;
   font-weight: 400;
   color: var(--muted);
@@ -699,11 +763,100 @@ button {
   font-size: 0.88rem;
   font-weight: 700;
 }
+.replay:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
 .replay small {
   font-size: 0.72rem;
   font-weight: 400;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Live roads or sample map */
+
+.modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin-top: 16px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--well);
+}
+.mode {
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--muted);
+  cursor: pointer;
+}
+.mode:hover {
+  color: var(--text);
+}
+.mode.is-on {
+  border-color: rgb(53 220 196 / 0.45);
+  background: rgb(53 220 196 / 0.12);
+  color: var(--text);
+}
+.mode:has(:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+.mode:has(:focus-visible) {
+  outline: 2px solid var(--route);
+  outline-offset: 1px;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--well);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.notice span {
+  flex: 1;
+}
+.notice button {
+  flex: none;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.05);
+  color: var(--text);
+  font-weight: 700;
+}
+.notice button:hover {
+  border-color: var(--route);
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgb(53 220 196 / 0.25);
+  border-top-color: var(--route);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
 }
 
 /* A legend ignores the fieldset's layout, so float it back into the flow. */
@@ -860,6 +1013,7 @@ button {
 }
 .leg strong {
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .leg span {
   font-size: 0.8rem;
@@ -978,6 +1132,9 @@ button {
 .is-narrow .panel-body > .summary {
   margin-top: 10px;
 }
+.is-narrow .notice {
+  margin-top: 10px;
+}
 
 .is-narrow .map-notice {
   top: calc(max(8px, env(safe-area-inset-top)) + 92px);
@@ -1044,5 +1201,8 @@ button {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+  .spinner {
+    animation: none;
   }
 }

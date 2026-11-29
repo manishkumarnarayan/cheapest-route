@@ -1,17 +1,17 @@
 import { useState } from 'react'
-import { cities } from '../data/network'
+import type { Place } from '../lib/types'
 import CityPicker from './CityPicker'
 
-const name = new Map(cities.map((c) => [c.id, c.name]))
-
 interface Props {
-  from: string
-  to: string
-  onPick: (role: 'from' | 'to', city: string) => void
+  from: Place
+  to: Place
+  /** Nominatim server for searching beyond the listed cities, or null for none */
+  search: string | null
+  onPick: (role: 'from' | 'to', place: Place) => void
   onSwap: () => void
 }
 
-export default function TripFields({ from, to, onPick, onSwap }: Props) {
+export default function TripFields({ from, to, search, onPick, onSwap }: Props) {
   const [choosing, setChoosing] = useState<'from' | 'to' | null>(null)
   const value = { from, to }
 
@@ -26,7 +26,7 @@ export default function TripFields({ from, to, onPick, onSwap }: Props) {
           onClick={() => setChoosing(role)}
         >
           <span>{role === 'from' ? 'From' : 'To'}</span>
-          <strong>{name.get(value[role])}</strong>
+          <strong>{value[role].name}</strong>
         </button>
       ))}
       <button type="button" className="swap" onClick={onSwap} aria-label="Swap start and destination">
@@ -37,9 +37,10 @@ export default function TripFields({ from, to, onPick, onSwap }: Props) {
       {choosing && (
         <CityPicker
           title={choosing === 'from' ? 'Choose your start' : 'Choose your destination'}
-          selected={value[choosing]}
-          onChoose={(city) => {
-            onPick(choosing, city)
+          selected={value[choosing].id}
+          search={search}
+          onChoose={(place) => {
+            onPick(choosing, place)
             setChoosing(null)
           }}
           onClose={() => setChoosing(null)}

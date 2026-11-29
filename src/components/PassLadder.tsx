@@ -6,10 +6,12 @@ interface Props {
   routes: (Route | null)[]
   passes: number
   onChange: (passes: number) => void
+  /** What one pass cancels on the roads in use */
+  covers: string
 }
 
 /** The pass selector doubles as a chart of the cheapest total for each count. */
-export default function PassLadder({ routes, passes, onChange }: Props) {
+export default function PassLadder({ routes, passes, onChange, covers }: Props) {
   const base = routes[0]?.cost ?? 0
   const saved = routes.map((r) => (r ? base - r.cost : 0))
   const most = Math.max(1, ...saved)
@@ -18,7 +20,7 @@ export default function PassLadder({ routes, passes, onChange }: Props) {
   return (
     <fieldset className="block ladder">
       <legend>Free passes you have</legend>
-      <p className="hint">Each pass cancels the toll on one road. Taller bars save more.</p>
+      <p className="hint">Each pass cancels {covers}. Taller bars save more.</p>
       <div className="rungs">
         {routes.map((route, k) => (
           <label key={k} className={k === passes ? 'rung is-on' : 'rung'}>
@@ -48,7 +50,9 @@ export default function PassLadder({ routes, passes, onChange }: Props) {
       <p className="hint" aria-live="polite">
         {useful === 0
           ? 'Passes do not lower the price of this trip.'
-          : passes > useful
+          : useful === routes.length - 1
+            ? `All ${useful} passes get used on this trip.`
+            : passes > useful
             ? `Only ${useful} ${useful === 1 ? 'pass helps' : 'passes help'} on this trip.`
             : `Passes stop helping after ${useful}.`}
       </p>

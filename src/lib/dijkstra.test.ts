@@ -20,7 +20,8 @@ function bruteForce(network: Network, from: string, to: string, rate: number, k:
       return
     }
     for (const road of network.roads) {
-      const next = road.from === city ? road.to : road.to === city ? road.from : null
+      const back = road.to === city && !road.oneway
+      const next = road.from === city ? road.to : back ? road.from : null
       if (next === null || seen.has(next)) continue
       seen.add(next)
       path.push(road)
@@ -65,6 +66,8 @@ function randomNetwork(seed: number): Network {
       kind: 'highway',
       km: 1 + int(50),
       toll: next() < 0.35 ? 0 : 5 * (1 + int(60)),
+      // Live roads are one-way, so the solver has to respect direction.
+      oneway: next() < 0.25,
     })
   }
   return { cities: cs, roads: rs }

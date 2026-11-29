@@ -3,15 +3,20 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import AnimatedRupees from './components/AnimatedRupees'
 import Itinerary from './components/Itinerary'
 import MapView from './components/MapView'
+import ModeSwitch, { type Mode } from './components/ModeSwitch'
 import PassLadder from './components/PassLadder'
 import TripFields from './components/TripFields'
 import { cities, roads } from './data/network'
 import { searchTrace, solve } from './lib/dijkstra'
 import { distance, duration, rupees } from './lib/format'
 import { useMediaQuery, useViewport } from './lib/hooks'
-import type { Settled } from './lib/types'
+import { END, START, buildNetwork } from './lib/live/graph'
+import { useLiveRoads, useServices } from './lib/live/useLiveRoads'
+import { cityPlace } from './lib/places'
+import { legRows, liveRows } from './lib/stretches'
+import type { Network, Place, Settled } from './lib/types'
 
-const network = { cities, roads }
+const sample: Network = { cities, roads }
 
 /** Side panel on desktops and sideways phones, bottom sheet everywhere else. */
 const WIDE_QUERY = '(min-width: 900px), (min-width: 640px) and (orientation: landscape)'
@@ -41,10 +46,15 @@ function Legend() {
 }
 
 export default function App() {
-  const [trip, setTrip] = useState({ from: 'delhi', to: 'mumbai' })
+  const [trip, setTrip] = useState<{ from: Place; to: Place }>(() => ({
+    from: cityPlace('delhi'),
+    to: cityPlace('mumbai'),
+  }))
+  const [mode, setMode] = useState<Mode>('live')
   const [passes, setPasses] = useState(2)
   const [rate, setRate] = useState(7)
-  const [replay, setReplay] = useState<Settled[] | null>(null)
+  // A replay belongs to the roads it was recorded on.
+  const [search, setSearch] = useState<{ network: Network; states: Settled[] } | null>(null)
   const [step, setStep] = useState(0)
   const [open, setOpen] = useState(false)
   const panned = useRef(false)
@@ -55,30 +65,66 @@ export default function App() {
   const panelWidth = width < 1000 ? 348 : 392
   const sheetHeight = wide ? height - 32 : open ? Math.round(height * 0.86) : collapsed
 
-  const solution = useMemo(() => solve(network, trip.from, trip.to, rate), [trip, rate])
-  const route = solution.routes[passes]
-  const withoutPasses = solution.routes[0]
+  const services = useServices()
+  const liveAvailable = services?.osrm !== null
+  const wantsLive = mode === 'live' && liveAvailable
+  const fetched = useLiveRoads(services?.osrm ?? null, trip.from, trip.to, wantsLive)
+  // If the routing server cannot be reached, the sample map stands in.
+  const failed = wantsLive && fetched.status === 'error'
+  const live = wantsLive && !failed
+  const finding = live && fetched.status === 'loading'
+
+  const endsOnly = useMemo(() => buildNetwork([], trip.from, trip.to), [trip])
+  const network = live ? (fetched.network ?? endsOnly) : sample
+  const fromId = live ? START : trip.from.cityId
+  const toId = live ? END : trip.to.cityId
+
+  const solution = useMemo(
+    () => (fromId && toId ? solve(network, fromId, toId, rate) : null),
+    [network, fromId, toId, rate],
+  )
+  const route = solution?.routes[passes] ?? null
+  const withoutPasses = solution?.routes[0]
   const saving = route && withoutPasses ? withoutPasses.cost - route.cost : 0
+  const rows = useMemo(
+    () => (route ? (live ? liveRows(route.legs) : legRows(route.legs, network.cities)) : []),
+    [route, live, network],
+  )
+  const replay = search?.network === network ? search.states : null
+  const untolled =
+    live && !finding && network.roads.length > 0 && network.roads.every((r) => r.toll === 0)
 
   // The map keeps clear of whatever covers it. An opened sheet is ignored.
   const padding = wide
     ? { top: 80, right: 64, bottom: 44, left: panelWidth + 56 }
     : { top: 108, right: 36, bottom: collapsed + 40, left: 36 }
 
-  const pick = useCallback((role: 'from' | 'to', city: string) => {
-    setReplay(null)
+  const pick = useCallback((role: 'from' | 'to', place: Place) => {
+    setSearch(null)
     setTrip((t) => {
       const other = role === 'from' ? 'to' : 'from'
-      // Choosing the city already used at the other end swaps the two.
-      return t[other] === city ? { from: t.to, to: t.from } : { ...t, [role]: city }
+      // Choosing the place already used at the other end swaps the two.
+      return t[other].id === place.id ? { from: t.to, to: t.from } : { ...t, [role]: place }
     })
   }, [])
 
   const toggleReplay = () => {
     setStep(0)
     setOpen(false)
-    setReplay(replay ? null : searchTrace(solution, trip.to, passes))
+    setSearch(
+      replay || !solution || !toId
+        ? null
+        : { network, states: searchTrace(solution, toId, passes) },
+    )
   }
+
+  const changeMode = (next: Mode) => {
+    setSearch(null)
+    setMode(next)
+    if (next === 'live' && failed) fetched.retry()
+  }
+
+  const progress = `${fetched.done} of ${fetched.total} searches done`
 
   return (
     <MotionConfig reducedMotion="user">
@@ -89,14 +135,16 @@ export default function App() {
         }
       >
         <MapView
-          from={trip.from}
-          to={trip.to}
+          network={network}
+          live={live}
+          from={fromId}
+          to={toId}
           route={route}
           replay={replay}
           padding={padding}
-          onPick={pick}
+          onPick={(role, city) => pick(role, cityPlace(city))}
           onReplayStep={setStep}
-          onReplayEnd={() => setReplay(null)}
+          onReplayEnd={() => setSearch(null)}
         />
 
         {wide ? (
@@ -145,9 +193,10 @@ export default function App() {
             <TripFields
               from={trip.from}
               to={trip.to}
+              search={live ? (services?.nominatim ?? null) : null}
               onPick={pick}
               onSwap={() => {
-                setReplay(null)
+                setSearch(null)
                 setTrip((t) => ({ from: t.to, to: t.from }))
               }}
             />
@@ -162,27 +211,75 @@ export default function App() {
                     <p className="meta">
                       {distance(route.km)}, about {duration(route.hours)}
                     </p>
-                    <p className={saving > 0 ? 'saving' : 'meta'}>
-                      {saving > 0
+                    <p className={saving >= 1 ? 'saving' : 'meta'}>
+                      {saving >= 1
                         ? `Passes save ${rupees(saving)}`
                         : passes === 0
                           ? 'Cheapest price with no passes'
                           : 'Same price as with no passes'}
                     </p>
                   </div>
-                  <button type="button" className="replay" onClick={toggleReplay}>
+                  <button
+                    type="button"
+                    className="replay"
+                    onClick={toggleReplay}
+                    disabled={finding}
+                  >
                     {replay ? 'Stop replay' : 'Replay search'}
                     <small aria-live="off">
-                      {replay ? `${step} of ${replay.length} states` : 'See Dijkstra work'}
+                      {replay
+                        ? `${step} of ${replay.length} states`
+                        : finding
+                          ? 'After roads load'
+                          : 'See Dijkstra work'}
                     </small>
                   </button>
                 </section>
+                {finding && (
+                  <p className="notice" role="status">
+                    <i className="spinner" aria-hidden="true" />
+                    <span>Checking more roads, {progress}. The price may still drop.</span>
+                  </p>
+                )}
+                {untolled && (
+                  <p className="notice" role="status">
+                    No toll charges on these roads, so a pass has nothing to cancel. Try a longer
+                    trip or the sample map.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="block meta status" role="status">
+                {finding ? (
+                  <>
+                    <i className="spinner" aria-hidden="true" />
+                    <span>Finding roads. {fetched.total > 0 ? `${progress}.` : 'Asking OSRM.'}</span>
+                  </>
+                ) : !solution ? (
+                  'The sample map only covers the listed cities. Choose listed cities for both ends.'
+                ) : (
+                  'No road route found between these places. Choose another start or destination.'
+                )}
+              </p>
+            )}
 
+            {failed && (
+              <div className="notice" role="alert">
+                <span>Live roads could not be loaded, so this is the sample map.</span>
+                <button type="button" onClick={fetched.retry}>
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {route && solution && (
+              <>
                 <PassLadder
                   routes={solution.routes}
                   passes={passes}
+                  covers={live ? 'one toll charge' : 'the toll on one road'}
                   onChange={(k) => {
-                    setReplay(null)
+                    setSearch(null)
                     setPasses(k)
                   }}
                 />
@@ -201,21 +298,26 @@ export default function App() {
                     value={rate}
                     style={{ '--fill': `${(rate / 15) * 100}%` } as React.CSSProperties}
                     onChange={(e) => {
-                      setReplay(null)
+                      setSearch(null)
                       setRate(Number(e.target.value))
                     }}
                   />
                 </div>
 
-                <Itinerary route={route} />
-                <p className="fine">
-                  Roads, distances, speeds and tolls are sample data. Do not use them to plan a real
-                  journey.
-                </p>
+                <Itinerary route={route} rows={rows} />
               </>
-            ) : (
-              <p className="block meta">No road connects these cities. Choose another destination.</p>
             )}
+
+            <ModeSwitch
+              mode={live ? 'live' : 'sample'}
+              liveAvailable={liveAvailable}
+              onChange={changeMode}
+            />
+            <p className="fine">
+              {live
+                ? 'Roads, distances and driving times come from OpenStreetMap through OSRM. Toll prices are made up: about one charge every 55 km on roads marked as tolled. Only a few candidate roads are compared, so a cheaper way may exist. Do not use this to plan a real journey.'
+                : 'Roads, distances, speeds and tolls are sample data. Do not use them to plan a real journey.'}
+            </p>
           </div>
         </motion.aside>
       </main>

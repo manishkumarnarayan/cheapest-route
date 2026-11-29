@@ -41,7 +41,11 @@ interface Step {
 /** Cheaper wins. On a tie, shorter wins, then fewer passes. */
 const order = (a: QueueEntry, b: QueueEntry) => a.cost - b.cost || a.km - b.km || a.used - b.used
 
-export const fuelCost = (road: Road, ratePerKm: number) => Math.round(road.km * ratePerKm)
+/** Rounded to paise, so a road split into short pieces costs the same as a whole one. */
+export const fuelCost = (road: Road, ratePerKm: number) =>
+  Math.round(road.km * ratePerKm * 100) / 100
+
+export const driveHours = (road: Road) => road.hours ?? road.km / SPEED[road.kind]
 
 export function solve(
   network: Network,
@@ -64,7 +68,7 @@ export function solve(
     const a = index.get(road.from)!
     const b = index.get(road.to)!
     adjacent[a].push({ next: b, road })
-    adjacent[b].push({ next: a, road })
+    if (!road.oneway) adjacent[b].push({ next: a, road })
   }
 
   const layers = maxPasses + 1
@@ -130,7 +134,7 @@ export function solve(
       tollSaved: sum((l) => (l.passUsed ? l.road.toll : 0)),
       passesUsed: end.used,
       km: end.km,
-      hours: sum((l) => l.road.km / SPEED[l.road.kind]),
+      hours: sum((l) => driveHours(l.road)),
     }
   }
 
