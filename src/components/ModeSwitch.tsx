@@ -2,7 +2,7 @@ export type Mode = 'live' | 'sample'
 
 const OPTIONS: [Mode, string][] = [
   ['live', 'Live roads'],
-  ['sample', 'Sample map'],
+  ['sample', 'Cheapest toll route'],
 ]
 
 interface Props {

@@ -9,7 +9,7 @@ to spend the passes at the same time.
 
 ## Two sources of roads
 
-| | Live roads (default) | Sample map |
+| | Live roads (default) | Cheapest toll route (sample map) |
 | --- | --- | --- |
 | Places | the listed cities, plus any place in India found by search | the listed cities |
 | Roads, distances, times | OpenStreetMap, routed by [OSRM](https://project-osrm.org) | invented for the demo; curves are schematic |

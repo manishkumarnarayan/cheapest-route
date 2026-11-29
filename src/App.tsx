@@ -190,6 +190,19 @@ export default function App() {
           )}
 
           <div className="panel-body">
+            <ModeSwitch
+              mode={live ? 'live' : 'sample'}
+              liveAvailable={liveAvailable}
+              onChange={changeMode}
+            />
+            {failed && (
+              <div className="notice" role="alert">
+                <span>Live roads could not be loaded. Showing “Cheapest toll route” instead.</span>
+                <button type="button" onClick={fetched.retry}>
+                  Try again
+                </button>
+              </div>
+            )}
             <TripFields
               from={trip.from}
               to={trip.to}
@@ -244,7 +257,7 @@ export default function App() {
                 {untolled && (
                   <p className="notice" role="status">
                     No toll charges on these roads, so a pass has nothing to cancel. Try a longer
-                    trip or the sample map.
+                    trip or “Cheapest toll route”.
                   </p>
                 )}
               </>
@@ -256,20 +269,11 @@ export default function App() {
                     <span>Finding roads. {fetched.total > 0 ? `${progress}.` : 'Asking OSRM.'}</span>
                   </>
                 ) : !solution ? (
-                  'The sample map only covers the listed cities. Choose listed cities for both ends.'
+                  '“Cheapest toll route” only covers the listed cities. Choose listed cities for both ends.'
                 ) : (
                   'No road route found between these places. Choose another start or destination.'
                 )}
               </p>
-            )}
-
-            {failed && (
-              <div className="notice" role="alert">
-                <span>Live roads could not be loaded, so this is the sample map.</span>
-                <button type="button" onClick={fetched.retry}>
-                  Try again
-                </button>
-              </div>
             )}
 
             {route && solution && (
@@ -308,11 +312,6 @@ export default function App() {
               </>
             )}
 
-            <ModeSwitch
-              mode={live ? 'live' : 'sample'}
-              liveAvailable={liveAvailable}
-              onChange={changeMode}
-            />
             <p className="fine">
               {live
                 ? 'Roads, distances and driving times come from OpenStreetMap through OSRM. Toll prices are made up: about one charge every 55 km on roads marked as tolled. Only a few candidate roads are compared, so a cheaper way may exist. Do not use this to plan a real journey.'

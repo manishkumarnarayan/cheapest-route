@@ -784,7 +784,8 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 3px;
-  margin-top: 16px;
+  /* Clear of the soft fade at the top of the sheet. */
+  margin: 4px 0 10px;
   padding: 3px;
   border-radius: 13px;
   background: var(--well);
@@ -830,6 +831,10 @@ button {
 }
 .notice span {
   flex: 1;
+}
+/* Under the road switch the notice explains the switch, so it sits close to it. */
+.panel .modes + .notice {
+  margin: 0 0 10px;
 }
 .notice button {
   flex: none;
