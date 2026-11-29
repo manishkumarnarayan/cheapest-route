@@ -17,7 +17,8 @@ export function roadPath(road: Road, cities: Map<string, City>, steps = 32): Lng
   const [x1, y1] = cities.get(road.from)!.coord
   const [x2, y2] = cities.get(road.to)!.coord
   const h = hash(road.id)
-  const bend = (h < 0.5 ? -1 : 1) * (0.05 + (h % 0.5) * 0.12)
+  // Kept small so long roads do not appear to cross coasts or borders.
+  const bend = road.bend ?? (h < 0.5 ? -1 : 1) * (0.02 + (h % 0.5) * 0.06)
   const cx = (x1 + x2) / 2 - (y2 - y1) * bend
   const cy = (y1 + y2) / 2 + (x2 - x1) * bend
 

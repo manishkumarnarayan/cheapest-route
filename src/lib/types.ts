@@ -3,6 +3,10 @@ export type RoadKind = 'expressway' | 'highway' | 'free'
 export interface City {
   id: string
   name: string
+  /** State or union territory */
+  state: string
+  /** Large cities and capitals are named on the map first */
+  major?: boolean
   /** [longitude, latitude], the order MapLibre and GeoJSON use */
   coord: [number, number]
 }
@@ -16,6 +20,8 @@ export interface Road {
   km: number
   /** Toll in whole rupees. 0 means the road is free. */
   toll: number
+  /** Overrides the curve of the drawn line. It does not affect distance or cost. */
+  bend?: number
 }
 
 export interface Network {

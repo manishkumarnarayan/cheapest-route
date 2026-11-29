@@ -7,7 +7,7 @@ import PassLadder from './components/PassLadder'
 import TripFields from './components/TripFields'
 import { cities, roads } from './data/network'
 import { searchTrace, solve } from './lib/dijkstra'
-import { duration, rupees } from './lib/format'
+import { distance, duration, rupees } from './lib/format'
 import { useMediaQuery, useViewport } from './lib/hooks'
 import type { Settled } from './lib/types'
 
@@ -41,7 +41,7 @@ function Legend() {
 }
 
 export default function App() {
-  const [trip, setTrip] = useState({ from: 'delhi', to: 'gorakhpur' })
+  const [trip, setTrip] = useState({ from: 'delhi', to: 'mumbai' })
   const [passes, setPasses] = useState(2)
   const [rate, setRate] = useState(7)
   const [replay, setReplay] = useState<Settled[] | null>(null)
@@ -104,10 +104,14 @@ export default function App() {
             <Legend />
           </div>
         ) : (
-          <div className="topbar glass" data-obstacle>
-            <Brand />
-            <Legend />
-          </div>
+          <>
+            <div className="topbar glass" data-obstacle>
+              <Brand />
+              <Legend />
+            </div>
+            {/* Stands in for the resting sheet, so no name ends up half under it. */}
+            <div className="sheet-footprint" aria-hidden="true" data-obstacle />
+          </>
         )}
 
         <motion.aside
@@ -156,11 +160,11 @@ export default function App() {
                       <AnimatedRupees value={route.cost} />
                     </p>
                     <p className="meta">
-                      {route.km} km, about {duration(route.hours)}
+                      {distance(route.km)}, about {duration(route.hours)}
                     </p>
                     <p className={saving > 0 ? 'saving' : 'meta'}>
                       {saving > 0
-                        ? `${rupees(saving)} less than with no passes`
+                        ? `Passes save ${rupees(saving)}`
                         : passes === 0
                           ? 'Cheapest price with no passes'
                           : 'Same price as with no passes'}

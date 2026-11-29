@@ -4,9 +4,18 @@ Finds the cheapest road trip when you hold a limited number of **free toll passe
 Each pass cancels the toll on one road. The app picks the roads and decides where
 to spend the passes at the same time.
 
-> All road links, distances, speeds and toll prices are **sample data** made for a
-> hackathon. City positions are approximate and the road curves are schematic.
-> Do not use the app to plan a real journey.
+> All road links, road types, distances, speeds and toll prices are **sample data**
+> made for a hackathon. City positions are approximate and the road curves are
+> schematic. Do not use the app to plan a real journey.
+
+## Coverage
+
+153 cities and 258 roads (119 of them tolled) across all 28 states and the six
+union territories reachable by road. Andaman and Nicobar Islands and Lakshadweep
+have no road to the mainland, so they are not included.
+
+The basemap's border lines are hidden, because OpenStreetMap draws disputed
+borders by control on the ground, which differs from India's official map.
 
 ## Run it
 
@@ -55,13 +64,14 @@ Ties on price are broken by shorter distance, then by fewer passes.
 A tempting shortcut is to find the cheapest route without passes, then waive its
 largest tolls. It is wrong because passes can make a different route cheaper. On
 the sample map with 2 passes and fuel at ₹7/km, that shortcut costs more than the
-optimum for 65 of the 276 city pairs.
+optimum for 3,260 of the 11,628 city pairs (28%).
 
 ## Tests
 
 `src/lib/dijkstra.test.ts` compares the solver with a brute-force search (every
 simple path, waiving its `k` largest tolls) on 2000 random networks for 0 to 5
-passes, and checks that route totals add up for every city pair on the sample map.
+passes, and checks that route totals add up for a spread of city pairs on the sample map. `src/data/network.test.ts` checks
+coverage, connectivity and pricing of the data.
 
 ## Project layout
 
@@ -77,7 +87,7 @@ src/
 
 ## Design trade-offs
 
-- **Search in the browser.** 24 cities need no server. A national road network
+- **Search in the browser.** 153 cities need no server. A national road network
   would need a backend and speed-up techniques such as contraction hierarchies.
 - **A pass covers one road segment,** whatever its price. Real passes may be tied
   to a plaza, an operator or a time period.

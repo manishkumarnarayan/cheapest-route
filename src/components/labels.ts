@@ -1,10 +1,13 @@
-import type { Map as MapLibreMap, Marker } from 'maplibre-gl'
+import type { Map as MapLibreMap, Marker, PositionAnchor } from 'maplibre-gl'
 import type { LngLat } from '../lib/geo'
 
 export interface CityPin {
   element: HTMLElement
   name: HTMLElement
   coord: LngLat
+  major: boolean
+  /** Measured name sizes by role, so panning does not force a layout per city */
+  sizes: Map<string, [width: number, height: number]>
 }
 
 export interface TollTag {
@@ -15,13 +18,54 @@ export interface TollTag {
 
 type Box = [left: number, top: number, right: number, bottom: number]
 
+/** Below this zoom only large cities are named, apart from the cities on the route. */
+const ALL_NAMES_ZOOM = 5.8
+
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
 const clear = (box: Box, others: Box[]) => !others.some((other) => overlaps(box, other))
 const around = (x: number, y: number, rx: number, ry = rx): Box => [x - rx, y - ry, x + rx, y + ry]
+const sharedArea = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
+  Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]))
+
+/** Areas of the map hidden under floating panels, relative to the map's corner. */
+const covered = (frame: DOMRect): Box[] =>
+  [...document.querySelectorAll('[data-obstacle]')].map((node) => {
+    const r = node.getBoundingClientRect()
+    return [r.left - frame.left, r.top - frame.top, r.right - frame.left, r.bottom - frame.top]
+  })
+
+/**
+ * MapLibre keeps popups inside the map but knows nothing about the panels over
+ * it, so pick the side of the point where the most of the popup stays visible.
+ */
+export function popupAnchor(map: MapLibreMap, at: LngLat, w: number, h: number): PositionAnchor {
+  const frame = map.getContainer().getBoundingClientRect()
+  const panels = covered(frame)
+  const { x, y } = map.project(at)
+  const gap = 12
+  const box = (left: number, top: number): Box => [left, top, left + w, top + h]
+  const options: [PositionAnchor, Box][] = [
+    ['bottom', box(x - w / 2, y - gap - h)],
+    ['top', box(x - w / 2, y + gap)],
+    ['left', box(x + gap, y - h / 2)],
+    ['right', box(x - gap - w, y - h / 2)],
+    ['bottom-left', box(x + 8, y - 8 - h)],
+    ['bottom-right', box(x - 8 - w, y - 8 - h)],
+    ['top-left', box(x + 8, y + 8)],
+    ['top-right', box(x - 8 - w, y + 8)],
+  ]
+  // Stop a couple of pixels short of the edges to allow for rounding.
+  const view: Box = [2, 2, frame.width - 2, frame.height - 2]
+  const hidden = (b: Box) =>
+    w * h - sharedArea(b, view) + panels.reduce((sum, panel) => sum + sharedArea(b, panel), 0)
+  // The sort is stable, so ties keep the order of preference above.
+  return options.sort((a, b) => hidden(a[1]) - hidden(b[1]))[0][0]
+}
 
 /**
  * HTML markers do not avoid each other, so place them greedily by importance:
- * trip ends, then cities on the route, then toll tags, then every other city.
+ * trip ends, cities on the route, toll tags, large cities, then the rest.
  * Anything that has no free spot is hidden.
  */
 export function placeLabels(
@@ -31,12 +75,11 @@ export function placeLabels(
   routePath: LngLat[],
 ) {
   const frame = map.getContainer().getBoundingClientRect()
+  const far = map.getZoom() < ALL_NAMES_ZOOM
+  map.getContainer().classList.toggle('is-far', far)
 
   // Floating panels cover the map, so nothing should be placed under them.
-  const taken: Box[] = [...document.querySelectorAll('[data-obstacle]')].map((node) => {
-    const r = node.getBoundingClientRect()
-    return [r.left - frame.left, r.top - frame.top, r.right - frame.left, r.bottom - frame.top]
-  })
+  const taken = covered(frame)
 
   // City names also stay off the route line. Toll tags are meant to sit on it.
   const line: Box[] = routePath.map((point) => {
@@ -44,16 +87,28 @@ export function placeLabels(
     return around(x, y, 3)
   })
 
-  const role = (pin: CityPin) => pin.element.dataset.role
+  const role = (pin: CityPin) => pin.element.dataset.role ?? 'idle'
+  const show = (pin: CityPin, position: string) => {
+    if (pin.element.dataset.label !== position) pin.element.dataset.label = position
+  }
   const addDot = (pin: CityPin) => {
     const { x, y } = map.project(pin.coord)
-    taken.push(around(x, y, role(pin) === 'idle' ? 5 : 9))
+    // Half the space each dot needs, matching the sizes in the stylesheet.
+    let radius = role(pin) === 'idle' ? 5 : 9
+    if (far) radius = role(pin) === 'idle' ? (pin.major ? 4 : 2) : role(pin) === 'via' ? 5 : 9
+    taken.push(around(x, y, radius))
   }
 
   const placeName = (pin: CityPin, required: boolean) => {
     const { x, y } = map.project(pin.coord)
-    const w = pin.name.offsetWidth
-    const h = pin.name.offsetHeight
+    if (x < 0 || y < 0 || x > frame.width || y > frame.height) return show(pin, 'hidden')
+
+    let size = pin.sizes.get(role(pin))
+    if (!size) {
+      size = [pin.name.offsetWidth, pin.name.offsetHeight]
+      pin.sizes.set(role(pin), size)
+    }
+    const [w, h] = size
     const options: [string, Box][] = [
       ['right', [x + 11, y - h / 2, x + 11 + w, y + h / 2]],
       ['left', [x - 11 - w, y - h / 2, x - 11, y + h / 2]],
@@ -70,8 +125,11 @@ export function placeLabels(
     if (!fit && required) {
       fit = options.find((o) => inside(o) && clear(o[1], taken)) ?? options.find(inside)
     }
-    pin.element.dataset.label = fit ? fit[0] : 'hidden'
-    if (fit) taken.push(fit[1])
+    show(pin, fit ? fit[0] : 'hidden')
+    if (!fit) return
+    // A little air on both sides, so neighbouring names do not read as one word.
+    const [l, t, r, b] = fit[1]
+    taken.push([l - 4, t, r + 4, b])
   }
 
   const ends = pins.filter((p) => role(p) === 'start' || role(p) === 'end')
@@ -104,5 +162,9 @@ export function placeLabels(
   }
 
   idle.forEach(addDot)
-  idle.forEach((p) => placeName(p, false))
+  idle.filter((p) => p.major).forEach((p) => placeName(p, false))
+  for (const pin of idle.filter((p) => !p.major)) {
+    if (far) show(pin, 'hidden')
+    else placeName(pin, false)
+  }
 }

@@ -5,14 +5,15 @@ import {
   Marker,
   Popup,
   type GeoJSONSource,
+  type PositionAnchor,
 } from 'maplibre-gl'
 import type { Feature, LineString } from 'geojson'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cities, roads } from '../data/network'
-import { rupees, roadLabel } from '../lib/format'
+import { distance, roadLabel, rupees } from '../lib/format'
 import { roadPath, type LngLat } from '../lib/geo'
 import type { Route, Settled } from '../lib/types'
-import { placeLabels, type CityPin, type TollTag } from './labels'
+import { placeLabels, popupAnchor, type CityPin, type TollTag } from './labels'
 import { loadStyle } from './mapStyle'
 
 const cityById = new Map(cities.map((c) => [c.id, c]))
@@ -80,10 +81,19 @@ export default function MapView(props: Props) {
 
     const openPopup = (at: LngLat, content: HTMLElement) => {
       popup.current?.remove()
-      popup.current = new Popup({ closeButton: false, offset: 12, maxWidth: '240px' })
-        .setLngLat(at)
-        .setDOMContent(content)
-        .addTo(map!)
+      const show = (anchor: PositionAnchor) =>
+        new Popup({ closeButton: false, offset: 12, maxWidth: '240px', anchor })
+          .setLngLat(at)
+          .setDOMContent(content)
+          .addTo(map!)
+      // The popup has to be on screen once before its size is known.
+      popup.current = show('bottom')
+      const { offsetWidth, offsetHeight } = popup.current.getElement()
+      const anchor = popupAnchor(map!, at, offsetWidth, offsetHeight)
+      if (anchor !== 'bottom') {
+        popup.current.remove()
+        popup.current = show(anchor)
+      }
     }
 
     loadStyle().then((loaded) => {
@@ -93,8 +103,8 @@ export default function MapView(props: Props) {
         map = new MapLibreMap({
           container: container.current,
           style: loaded.style,
-          center: [79.5, 27.4],
-          zoom: 5.6,
+          center: [80, 22.5],
+          zoom: 3.8,
           attributionControl: false,
           dragRotate: false,
           pitchWithRotate: false,
@@ -111,8 +121,10 @@ export default function MapView(props: Props) {
       map.once('style.load', () => {
         const m = map!
         // The app draws its own city names, so hide the basemap's to avoid doubles.
+        // Border lines are hidden too: OpenStreetMap draws disputed borders by
+        // control on the ground, which differs from India's official map.
         for (const layer of m.getStyle().layers) {
-          if (/^(place_|highway_name)/.test(layer.id)) {
+          if (/^(place_|highway_name|boundary)/.test(layer.id)) {
             m.setLayoutProperty(layer.id, 'visibility', 'none')
           }
         }
@@ -138,7 +150,7 @@ export default function MapView(props: Props) {
           paint: {
             'line-color': ['case', ['get', 'toll'], COLOR.toll, COLOR.free],
             'line-opacity': ['case', ['get', 'toll'], 0.42, 0.34],
-            'line-width': 1.5,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.9, 7, 1.5],
           },
         })
         m.addLayer({
@@ -201,7 +213,14 @@ export default function MapView(props: Props) {
             openPopup(city.coord, menu)
           })
           new Marker({ element: button }).setLngLat(city.coord).addTo(m)
-          pins.current.set(city.id, { element: button, name, coord: city.coord })
+          button.dataset.major = String(Boolean(city.major))
+          pins.current.set(city.id, {
+            element: button,
+            name,
+            coord: city.coord,
+            major: Boolean(city.major),
+            sizes: new Map(),
+          })
         }
 
         m.on('click', 'roads-hit', (event) => {
@@ -214,7 +233,7 @@ export default function MapView(props: Props) {
               '',
               `${cityById.get(road.from)!.name} to ${cityById.get(road.to)!.name}`,
             ),
-            element('span', '', `${roadLabel[road.kind]}, ${road.km} km`),
+            element('span', '', `${roadLabel[road.kind]}, ${distance(road.km)}`),
             element('span', '', road.toll ? `Toll ${rupees(road.toll)}` : 'No toll'),
           )
           openPopup([event.lngLat.lng, event.lngLat.lat], info)
@@ -223,7 +242,12 @@ export default function MapView(props: Props) {
         m.on('mouseleave', 'roads-hit', () => (m.getCanvas().style.cursor = ''))
         m.on('move', relabel)
         m.on('resize', relabel)
-        document.fonts.ready.then(() => !cancelled && relabel())
+        document.fonts.ready.then(() => {
+          if (cancelled) return
+          // Sizes measured with the fallback font are wrong once the real one loads.
+          pins.current.forEach((pin) => pin.sizes.clear())
+          relabel()
+        })
 
         setReady(true)
       })
@@ -241,13 +265,18 @@ export default function MapView(props: Props) {
 
   // Keep the trip in view, clear of the panel.
   const bounds = useMemo(() => {
-    const points = legs.length
-      ? legs.flatMap((leg) => paths.get(leg.road.id)!)
-      : cities.map((c) => c.coord)
+    // A replay spreads well beyond the route, so show everywhere it reaches.
+    const points = replay
+      ? replay.map((s) => cityById.get(s.city)!.coord)
+      : legs.length
+        ? legs.flatMap((leg) => paths.get(leg.road.id)!)
+        : cities.map((c) => c.coord)
     return points.reduce((b, p) => b.extend(p), new LngLatBounds(points[0], points[0]))
-  }, [legs])
+  }, [legs, replay])
 
-  const { top, right, bottom, left } = padding
+  const { right, bottom, left } = padding
+  // The basemap notice sits under the legend, so the trip has to start below it.
+  const top = padding.top + (offline || failed ? 40 : 0)
   useEffect(() => {
     if (!ready) return
     const map = mapRef.current!
@@ -292,17 +321,23 @@ export default function MapView(props: Props) {
       relabel()
       let step = 0
       let previous: HTMLElement | undefined
-      const delay = Math.max(30, Math.min(110, 4500 / replay.length))
+      // A long search visits hundreds of states, so show several per tick and
+      // keep the whole replay to a few seconds.
+      const batch = Math.max(1, Math.ceil(replay.length / 110))
+      const delay = Math.max(40, Math.min(110, 4500 / replay.length))
       timer = window.setInterval(() => {
         if (step >= replay.length) {
           window.clearInterval(timer)
           latest.current.onReplayEnd()
           return
         }
-        if (previous) previous.dataset.search = 'seen'
-        previous = pins.current.get(replay[step].city)!.element
-        previous.dataset.search = 'now'
-        latest.current.onReplayStep(++step)
+        const next = Math.min(replay.length, step + batch)
+        for (; step < next; step++) {
+          if (previous) previous.dataset.search = 'seen'
+          previous = pins.current.get(replay[step].city)!.element
+          previous.dataset.search = 'now'
+        }
+        latest.current.onReplayStep(step)
       }, delay)
     } else {
       for (const leg of legs) {
