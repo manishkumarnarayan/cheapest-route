@@ -74,6 +74,8 @@ button {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  /* Unlike hidden, clip cannot be scrolled, even by the browser moving focus. */
+  overflow: clip;
 }
 
 /* Glass */
@@ -428,6 +430,7 @@ button {
   flex-direction: column;
   border-radius: 24px;
   overflow: hidden;
+  overflow: clip;
 }
 
 .panel > .brand {
@@ -787,6 +790,7 @@ button {
   background: var(--well);
 }
 .mode {
+  position: relative; /* keeps the hidden radio button inside its label */
   padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -885,6 +889,7 @@ button {
   margin: 10px 0 8px;
 }
 .rung {
+  position: relative; /* keeps the hidden radio button inside its label */
   display: grid;
   justify-items: center;
   gap: 5px;
