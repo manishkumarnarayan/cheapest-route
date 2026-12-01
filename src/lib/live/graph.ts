@@ -28,7 +28,13 @@ interface Piece {
 /** Equal keys mean the same point on the road, to within about a metre. */
 const keyOf = ([x, y]: LngLat) => `${x.toFixed(5)},${y.toFixed(5)}`
 
-/** For each shape point of a step, whether the road leaving it is tolled. */
+// OSRM reports `toll` only where OpenStreetMap tags it, and live trips can come
+// back with no tag at all. Prices are made up anyway, so national highways and
+// expressways are assumed to charge too.
+const NATIONAL = /(^|;)\s*N[HE][\s-]*\d/i
+const TOLL_CLASSES = ['toll', 'motorway']
+
+/** For each shape point of a step, whether OSRM marks the road leaving it as tolled. */
 function tollFlags(
   coords: LngLat[],
   keys: string[],
@@ -45,15 +51,15 @@ function tollFlags(
         if (haversine(coords[i], location) < haversine(coords[index], location)) index = i
       }
     }
-    flags.fill(classes?.includes('toll') ?? false, index)
+    flags.fill(classes?.some((c) => TOLL_CLASSES.includes(c)) ?? false, index)
     at = index
   }
   return flags
 }
 
 // Toll charges are invented. One is placed wherever a tolled road crosses a line
-// of a half-degree grid, about every 55 km, so the same road gets the same
-// charge whichever route it came from.
+// of a half-degree grid, roughly every 35 to 55 km, so the same road gets the
+// same charge whichever route it came from.
 const cellOf = ([x, y]: LngLat) =>
   `${Math.floor((x + 0.137) / 0.5)}:${Math.floor((y + 0.291) / 0.5)}`
 
@@ -71,6 +77,7 @@ export function tracePieces(route: OsrmRoute): Piece[] {
     if (total === 0) continue
     const keys = coords.map(keyOf)
     const flags = tollFlags(coords, keys, step.intersections ?? [])
+    const national = NATIONAL.test(step.ref ?? '')
 
     lengths.forEach((length, i) => {
       const from = coords[i]
@@ -78,8 +85,9 @@ export function tracePieces(route: OsrmRoute): Piece[] {
       if (keys[i] === keys[i + 1]) return
       // OSRM's step totals are more accurate than adding up straight pieces.
       const share = length / total
+      const tolled = national || flags[i]
       let fee = 0
-      if (flags[i] && cellOf(from) !== cellOf(to)) {
+      if (tolled && cellOf(from) !== cellOf(to)) {
         const line = [cellOf(from), cellOf(to)].sort().join('|')
         // A winding road can cross the same line twice; charge only once.
         if (!charged.has(line)) fee = feeFor(line)
@@ -92,7 +100,7 @@ export function tracePieces(route: OsrmRoute): Piece[] {
         to,
         km: (step.distance / 1000) * share,
         hours: (step.duration / 3600) * share,
-        tolled: flags[i],
+        tolled,
         fee,
         ref: step.ref?.split(';')[0].trim() ?? '',
         name: step.name ?? '',

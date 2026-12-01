@@ -39,9 +39,9 @@ const west: LngLat = [75, 25]
 const fork: LngLat = [75.2, 25]
 const join: LngLat = [77.8, 25]
 const east: LngLat = [78, 25]
-const start = { points: line(west, fork), ref: 'NH 1' }
-const finish = { points: line(join, east), ref: 'NH 1' }
-const tolled = route(start, { points: line(fork, join, 260), ref: 'NH 1', toll: true }, finish)
+const start = { points: line(west, fork), ref: 'SH 1' }
+const finish = { points: line(join, east), ref: 'SH 1' }
+const tolled = route(start, { points: line(fork, join, 260), ref: 'SH 5', toll: true }, finish)
 const free = route(
   start,
   { points: line(fork, [76.5, 25.7]), ref: 'SH 9' },
@@ -59,6 +59,21 @@ describe('live road graph', () => {
     expect(fees.length).toBeGreaterThanOrEqual(4)
     expect(fees.every((p) => p.tolled && p.fee >= 80 && p.fee <= 160)).toBe(true)
     expect(tracePieces(free).every((p) => p.fee === 0)).toBe(true)
+  })
+
+  it('charges national highways and expressways even without a toll tag', () => {
+    const charges = (ref: string) =>
+      tracePieces(route({ points: line(fork, join, 260), ref })).filter((p) => p.fee > 0).length
+    for (const ref of ['NH 48', 'NH48', 'NH-48', 'NE 4', 'SH 17; NH 48']) {
+      expect(charges(ref), ref).toBeGreaterThanOrEqual(4)
+    }
+    for (const ref of ['', 'SH 9', 'MDR 12', 'AH 47']) expect(charges(ref), ref).toBe(0)
+  })
+
+  it('charges motorways, which OSRM marks with their own class', () => {
+    const motorway = route({ points: line(fork, join, 260), ref: '' })
+    motorway.legs[0].steps[0].intersections![0].classes = ['motorway']
+    expect(tracePieces(motorway).some((p) => p.fee > 0)).toBe(true)
   })
 
   it('gives the same road the same charges whichever route reports it', () => {

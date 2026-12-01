@@ -314,7 +314,7 @@ export default function App() {
 
             <p className="fine">
               {live
-                ? 'Roads, distances and driving times come from OpenStreetMap through OSRM. Toll prices are made up: about one charge every 55 km on roads marked as tolled. Only a few candidate roads are compared, so a cheaper way may exist. Do not use this to plan a real journey.'
+                ? 'Roads, distances and driving times come from OpenStreetMap through OSRM. Tolls are made up, both the prices and the places: a charge every 35 to 55 km or so on national highways, expressways and roads tagged as tolled. Only a few candidate roads are compared, so a cheaper way may exist. Do not use this to plan a real journey.'
                 : 'Roads, distances, speeds and tolls are sample data. Do not use them to plan a real journey.'}
             </p>
           </div>

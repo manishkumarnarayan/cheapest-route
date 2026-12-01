@@ -13,8 +13,8 @@ to spend the passes at the same time.
 | --- | --- | --- |
 | Places | the listed cities, plus any place in India found by search | the listed cities |
 | Roads, distances, times | OpenStreetMap, routed by [OSRM](https://project-osrm.org) | invented for the demo; curves are schematic |
-| Where tolls are | roads OSRM marks as `toll` | chosen by hand |
-| Toll prices | invented, ₹80 to ₹160 about every 55 km | invented, per road |
+| Where tolls are | assumed: national highways, expressways, and roads OSRM marks as `toll` or `motorway` | chosen by hand |
+| Toll prices | invented, ₹80 to ₹160 roughly every 35 to 55 km | invented, per road |
 | Needs the network | yes | only for the basemap |
 
 If the routing server cannot be reached, the app switches to the sample map and
@@ -29,8 +29,10 @@ passes?". So it only **proposes roads**, and our Dijkstra chooses among them.
    avoids tolls, and a route through a large town on each side of the straight line.
 2. Where the replies use the same stretch of road, they share edges. This gives one
    small directed graph, so the solver can start on one route and finish on another.
-3. A toll charge is placed where a tolled road crosses a half-degree grid line. Each
-   charge starts a new edge, so one pass cancels one charge.
+3. A stretch counts as tolled if its road number is a national highway or expressway
+   (`NH`, `NE`), or if OSRM marks it `toll` or `motorway`. A toll charge is placed
+   where a tolled stretch crosses a half-degree grid line. Each charge starts a new
+   edge, so one pass cancels one charge.
 4. The same free-pass Dijkstra runs on that graph.
 
 Limitations, worth saying out loud in a demo:
@@ -38,7 +40,8 @@ Limitations, worth saying out loud in a demo:
 - The answer is the cheapest among the **candidate roads**, not among all roads in
   India. A cheaper way may exist.
 - Where routes are joined, turn restrictions are not re-checked.
-- Tolls appear only where OpenStreetMap tags them. Coverage may be incomplete.
+- Toll locations are an assumption, not real plazas. Some national highway stretches
+  are free in reality, and some state roads charge.
 - Fuel cost is distance times your rate. Traffic is ignored.
 
 ## The public servers and their rules
