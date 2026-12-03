@@ -12,6 +12,7 @@ import { distance, duration, rupees } from './lib/format'
 import { useMediaQuery, useViewport } from './lib/hooks'
 import { END, START, buildNetwork } from './lib/live/graph'
 import { useLiveRoads, useServices } from './lib/live/useLiveRoads'
+import { viewLink } from './nav'
 import { cityPlace } from './lib/places'
 import { legRows, liveRows } from './lib/stretches'
 import type { Network, Place, Settled } from './lib/types'
@@ -28,7 +29,11 @@ function Brand() {
         <rect width="32" height="32" rx="9" />
         <path d="M9 23C9 13 23 19 23 9" />
       </svg>
-      <h1>Tollwise</h1>
+      <h1>
+        <a {...viewLink('/')} aria-label="Tollwise, back to the home page">
+          Tollwise
+        </a>
+      </h1>
       <span className="demo">Demo toll prices</span>
     </header>
   )

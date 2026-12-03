@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/planner", "destination": "/index.html" },
+    { "source": "/planner/", "destination": "/index.html" }
+  ]
+}

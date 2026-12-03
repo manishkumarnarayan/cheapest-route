@@ -1216,3 +1216,11 @@ button {
     animation: none;
   }
 }
+
+.brand h1 a {
+  color: inherit;
+  text-decoration: none;
+}
+.brand h1 a:hover {
+  text-decoration: underline;
+}
