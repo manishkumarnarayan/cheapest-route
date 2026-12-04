@@ -155,6 +155,10 @@ replies.
 
 ```
 src/
+  Root.tsx             switches between the two views with react-dom
+  nav.ts               view routing: `/` is the landing page, `/planner` is the app
+  landing/             landing page, with a small sample and live planner (SVG, no map tiles)
+  PlannerView.tsx      the planner, loaded only when opened (it carries MapLibre)
   data/network.ts      sample cities, roads and tolls (edit this)
   lib/dijkstra.ts      the solver (no React, easy to test)
   lib/heap.ts          binary min-heap
@@ -179,7 +183,11 @@ src/
 ## Deploy
 
 On Vercel, import the repository and keep the detected Vite settings
-(build `npm run build`, output `dist`).
+(build `npm run build`, output `dist`). `vercel.json` sends `/planner` to the same
+page, so the address works when opened directly or reloaded.
+
+The landing page is the first view. The planner opens from its buttons without a
+reload, and the Tollwise name in the planner leads back.
 
 ## Credits
 
